@@ -17,10 +17,11 @@ def gradient_generator(mol, wf, to_opt=None, nodal_cutoff=1e-3, **ewald_kwargs):
 class EnergyAccumulator:
     """Returns local energy of each configuration in a dictionary."""
 
-    def __init__(self, mol, threshold=10, naip=None, **kwargs):
+    def __init__(self, mol, threshold=10, naip=None, mfr_qmc=False, **kwargs):
         self.mol = mol
         self.threshold = threshold
         self.naip = naip
+        self.mfr_qmc = mfr_qmc
         if hasattr(mol, "a"):
             self.coulomb = ewald.Ewald(mol, **kwargs)
         else:
@@ -30,7 +31,7 @@ class EnergyAccumulator:
         ee, ei, ii = self.coulomb.energy(configs)
         ecp_val = eval_ecp.ecp(self.mol, configs, wf, self.threshold, self.naip)
         ke, grad2 = energy.kinetic(configs, wf)
-        return {
+        energies = {
             "ke": ke,
             "ee": ee,
             "ei": ei,
@@ -38,6 +39,15 @@ class EnergyAccumulator:
             "grad2": grad2,
             "total": ke + ee + ei + ecp_val + ii,
         }
+        # mfrqmc
+        if self.mfr_qmc:
+            mf_dr = energy.mf_drift_energy(configs,wf)
+            v_mf, Etot_mf = energy.mf_ee_energy(configs,wf)
+            energies['mf_dr'] = mf_dr
+            energies['mf_ee'] = v_mf
+            energies['Etot_mf'] = Etot_mf
+            energies['total'] = ke + mf_dr + ee - v_mf + Etot_mf
+        return energies
 
     def avg(self, configs, wf):
         return {k: np.mean(it, axis=0) for k, it in self(configs, wf).items()}
@@ -49,10 +59,13 @@ class EnergyAccumulator:
         return self.mol._ecp != {}
 
     def keys(self):
-        return set(["ke", "ee", "ei", "ecp", "total", "grad2"])
+        keys = ["ke", "ee", "ei", "ecp", "total", "grad2"]
+        if self.mfr_qmc:
+            keys += ['mf_dr','mf_ee','Etot_mf']
+        return set(keys)
 
     def shapes(self):
-        return {"ke": (), "ee": (), "ei": (), "ecp": (), "total": (), "grad2": ()}
+        return {k:() for k in self.keys()}
 
 
 class LinearTransform:

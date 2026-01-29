@@ -64,6 +64,9 @@ class MultiplyWF:
         self.parameters = Parameters([wf.parameters for wf in wf_factors])
         iscomplex = bool(sum(wf.dtype == complex for wf in wf_factors))
         self.dtype = complex if iscomplex else float
+        # mfrqmc
+        self.wf_mf = None
+        self.mf_inputs = None
 
     def recompute(self, configs):
         signs = np.ones(len(configs.configs))

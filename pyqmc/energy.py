@@ -50,3 +50,23 @@ def kinetic(configs, wf):
         ke += -0.5 * lap.real
         grad2 += np.sum(np.abs(grad) ** 2, axis=0)
     return ke, grad2
+
+
+
+# mfrqmc
+def mf_drift_energy(configs,wf):
+    nconf, nelec, ndim = configs.configs.shape
+    E = np.zeros(nconf,dtype=wf.dtype)
+    wf.wf_mf.recompute(configs)
+    for e in range(nelec):
+        grad = wf.gradient_value(e, configs.electron(e))[0]
+        grad_mf = wf.wf_mf.gradient_value(e, configs.electron(e))[0]
+        E += -np.sum(grad_mf*grad,axis=0)
+    return E
+
+
+def mf_ee_energy(configs,wf):
+    from pyqmc.mf_tools import dft_energy
+    v_mf, Etot_mf, saved_res = dft_energy(wf.mf_inputs, configs)
+    Etot_mf = np.full(len(v_mf),Etot_mf)
+    return v_mf, Etot_mf

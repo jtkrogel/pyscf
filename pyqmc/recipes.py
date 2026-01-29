@@ -16,6 +16,7 @@ import pyqmc.accumulators
 import os
 
 
+
 def OPTIMIZE(
     dft_checkfile,
     output,
@@ -76,8 +77,7 @@ def OPTIMIZE(
 
 
 def generate_accumulators(
-    mol, mf, energy=True, rdm1=False, extra_accumulators=None, twist=0
-):
+    mol, mf, energy=True, rdm1=False, mfr_qmc=False, extra_accumulators=None, twist=0):
     acc = {} if extra_accumulators is None else extra_accumulators
 
     if hasattr(mf, "kpts") and len(mf.mo_coeff[0][0].shape) < 2:
@@ -90,7 +90,7 @@ def generate_accumulators(
     if energy:
         if "energy" in acc.keys():
             raise Exception("Found energy in extra_accumulators and energy is True")
-        acc["energy"] = pyqmc.accumulators.EnergyAccumulator(mol)
+        acc["energy"] = pyqmc.accumulators.EnergyAccumulator(mol,mfr_qmc=mfr_qmc)
     if rdm1:
         if hasattr(mol, "a"):
             from pyqmc.twists import create_supercell_twists
@@ -118,6 +118,7 @@ def generate_accumulators(
     return acc
 
 
+
 def VMC(
     dft_checkfile,
     output,
@@ -128,6 +129,10 @@ def VMC(
     jastrow_kws=None,
     slater_kws=None,
     accumulators=None,
+    mfr_qmc=False,
+    slater_only=False,
+    check_mf_orbs=False,
+    xc=None,
     **vmc_kws,
 ):
     vmc_kws["hdf_file"] = output
@@ -140,6 +145,10 @@ def VMC(
         jastrow_kws=jastrow_kws,
         slater_kws=slater_kws,
         accumulators=accumulators,
+        slater_only=slater_only,
+        check_mf_orbs=check_mf_orbs,
+        mfr_qmc=mfr_qmc,
+        xc=xc,
     )
 
     pyqmc.mc.vmc(wf, configs, accumulators=acc, **vmc_kws)
@@ -184,6 +193,10 @@ def initialize_qmc_objects(
     opt_wf=False,
     target_root=0,
     nodal_cutoff=1e-3,
+    slater_only=False,
+    check_mf_orbs=False,
+    mfr_qmc=False,
+    xc=None,
 ):
     if ci_checkfile is None:
         mol, mf = pyscftools.recover_pyscf(dft_checkfile)
@@ -202,6 +215,31 @@ def initialize_qmc_objects(
     if load_parameters is not None:
         wftools.read_wf(wf, load_parameters)
 
+    if slater_only:
+        from pyqmc.mf_tools import remove_jastrow
+        remove_jastrow(wf)
+
+    if check_mf_orbs:
+        assert xc is not None
+        assert isinstance(xc,str),'xc must be a string'
+        mf.xc = xc
+        pyqmc.mf_tools.check_mf_orbs(wf,mf)
+
+    #from pyqmc.mf_tools import remove_slater,make_mf_inputs
+    #remove_slater(wf)
+    #mfr_qmc = False
+    if mfr_qmc:
+        from pyqmc.mf_tools import remove_slater,make_mf_inputs
+        assert isinstance(xc,str),'xc must be a string'
+        assert not hasattr(mf,'xc'),'mf already has xc?!'
+        assert not slater_only
+        mf.xc = xc
+        wf.wf_mf = remove_slater(wf)
+        wf.mf_inputs = make_mf_inputs(mf)
+        #from developer import ci
+        #ci()
+        #exit()
+
     configs = pyqmc.mc.initial_guess(mol, nconfig)
     if opt_wf:
         acc = pyqmc.accumulators.gradient_generator(
@@ -214,7 +252,7 @@ def initialize_qmc_objects(
             twist = slater_kws["twist"]
         else:
             twist = 0
-        acc = generate_accumulators(mol, mf, twist=twist, **accumulators)
+        acc = generate_accumulators(mol, mf, twist=twist, mfr_qmc=mfr_qmc, **accumulators)
 
     return wf, configs, acc
 
